@@ -1,0 +1,261 @@
+﻿# Crime BI Platform - Main Configuration
+# Updated: 2025-11-08
+
+# ============================================================================
+# PROJECT METADATA
+# ============================================================================
+project:
+  name: "USA Crime Intelligence Platform"
+  version: "1.0.0"
+  description: "FBI NIBRS + Census Bureau data integration for crime analytics"
+  authors:
+    - "Sanyi"
+  created_date: "2025-11-08"
+
+# ============================================================================
+# DATA PATHS
+# ============================================================================
+paths:
+  # Base directory (relative to project root)
+  base_dir: "data_lake"
+  
+  # Raw data (unchanged)
+  raw:
+    nibrs_downloads: "D:/crimeBI/nibrs_downloads"              # ZIP files location
+    nibrs_extracted: "D:/crimeBI/data_lake/RAW/nibrs_extracted"
+    census_raw: "D:/crimeBI/data_lake/RAW/census_raw"
+  
+  # Staging (cleaned)
+  stage:
+    nibrs_cleaned: "D:/crimeBI/data_lake/STAGE/nibrs_cleaned"
+    census_cleaned: "D:/crimeBI/data_lake/STAGE/census_cleaned"
+    validation_reports: "D:/crimeBI/data_lake/STAGE/validation_reports"
+  
+  # Data Warehouse (star schema)
+  dwh:
+    base: "D:/crimeBI/data_lake/DWH"
+    database: "D:/crimeBI/data_lake/DWH/crime_dwh.duckdb"
+    
+  # Data Marts (aggregated)
+  marts:
+    base: "D:/crimeBI/data_lake/MARTS"
+
+# ============================================================================
+# DATABASE CONFIGURATION
+# ============================================================================
+database:
+  duckdb:
+    path: "D:/crimeBI/data_lake/DWH/crime_dwh.duckdb"
+    memory_limit: "8GB"
+    threads: 4
+    read_only: false
+    
+  # Optional: PostgreSQL backup
+  postgres:
+    host: "localhost"
+    port: 5432
+    database: "crime_bi"
+    user: "postgres"
+    password: "${POSTGRES_PASSWORD}"  # Use environment variable
+    schema: "public"
+
+# ============================================================================
+# ETL CONFIGURATION
+# ============================================================================
+etl:
+  # ETL-1: Extract
+  extract:
+    batch_size: 10                    # Process N states at a time
+    force_reextract: false            # Skip if already extracted
+    years:
+      - 2020
+      - 2021
+      - 2022
+      - 2023
+      - 2024
+    
+  # ETL-2: Clean
+  clean:
+    null_threshold: 0.5               # Drop columns if >50% NULL
+    duplicate_handling: "drop"        # Options: drop, keep_first, keep_last
+    outlier_method: "iqr"             # Options: iqr, zscore, isolation_forest
+    outlier_threshold: 3.0            # For z-score method
+    
+  # ETL-3: Transform
+  transform:
+    scd_type: 2                       # Slowly Changing Dimension type
+    surrogate_key_start: 1000000
+    
+  # ETL-4: Enrich
+  enrich:
+    census_api_key: "${CENSUS_API_KEY}"  # Get from: https://api.census.gov/data/key_signup.html
+    cache_expiry_days: 30
+    
+  # ETL-5: Load Marts
+  load_marts:
+    aggregation_levels:
+      - "daily"
+      - "weekly"
+      - "monthly"
+      - "yearly"
+    top_n_hotspots: 100
+    
+  # ETL-6: Validate
+  validate:
+    great_expectations:
+      context_root_dir: "D:/crimeBI/config/great_expectations"
+      data_docs_enabled: true
+    error_threshold: 0.05             # Fail if >5% validation errors
+
+# ============================================================================
+# CENSUS API CONFIGURATION
+# ============================================================================
+census:
+  base_url: "https://api.census.gov/data"
+  year: 2023                          # Latest available year
+  datasets:
+    - name: "acs5"                    # American Community Survey 5-year
+      variables:
+        - "B01003_001E"               # Total population
+        - "B19013_001E"               # Median household income
+        - "B23025_005E"               # Unemployment count
+        - "B15003_022E"               # Bachelor's degree or higher
+        - "B03002_003E"               # White alone, not Hispanic
+        - "B03002_004E"               # Black alone, not Hispanic
+        - "B03002_012E"               # Hispanic or Latino
+  
+  retry:
+    max_attempts: 3
+    backoff_factor: 2                 # 2, 4, 8 seconds
+    timeout: 30
+
+# ============================================================================
+# MACHINE LEARNING CONFIGURATION
+# ============================================================================
+ml:
+  # Prophet (Time Series Forecasting)
+  prophet:
+    periods: 12                       # Forecast next N months
+    interval_width: 0.95              # Confidence interval
+    seasonality_mode: "multiplicative"
+    yearly_seasonality: true
+    weekly_seasonality: false
+    daily_seasonality: false
+    
+  # Isolation Forest (Anomaly Detection)
+  isolation_forest:
+    contamination: 0.05               # Expected % of anomalies
+    n_estimators: 100
+    max_samples: 256
+    random_state: 42
+    
+  # XGBoost (Risk Prediction)
+  xgboost:
+    objective: "multi:softprob"       # Multi-class classification
+    num_class: 3                      # Low, Medium, High risk
+    max_depth: 6
+    learning_rate: 0.1
+    n_estimators: 100
+    random_state: 42
+    
+  # K-Means (Clustering)
+  kmeans:
+    n_clusters: 7
+    random_state: 42
+    max_iter: 300
+    
+  # Model storage
+  models:
+    path: "D:/crimeBI/data_lake/MARTS/models"
+    format: "joblib"                  # Options: joblib, pickle
+
+# ============================================================================
+# DASHBOARD CONFIGURATION
+# ============================================================================
+dashboard:
+  streamlit:
+    title: "ðŸš¨ USA Crime Intelligence Platform"
+    layout: "wide"
+    initial_sidebar_state: "expanded"
+    theme: "dark"
+    
+  cache:
+    ttl_seconds: 3600                 # Cache data for 1 hour
+    
+  map:
+    default_zoom: 4
+    default_center:
+      lat: 39.8283
+      lon: -98.5795                   # Center of USA
+    
+  charts:
+    color_scheme: "plotly"            # Options: plotly, seaborn, custom
+    height: 500
+    
+  filters:
+    default_year: 2024
+    default_states: []                # Empty = all states
+
+# ============================================================================
+# LOGGING CONFIGURATION
+# ============================================================================
+logging:
+  level: "INFO"                       # Options: DEBUG, INFO, WARNING, ERROR
+  format: "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>"
+  
+  handlers:
+    console:
+      enabled: true
+      colorize: true
+      
+    file:
+      enabled: true
+      path: "D:/crimeBI/logs/crime_bi.log"
+      rotation: "10 MB"
+      retention: "30 days"
+      compression: "zip"
+      
+  loggers:
+    etl: "DEBUG"
+    ml: "INFO"
+    dashboard: "INFO"
+
+# ============================================================================
+# TESTING CONFIGURATION
+# ============================================================================
+testing:
+  pytest:
+    coverage_threshold: 80            # Minimum coverage %
+    test_data_path: "tests/data"
+    
+  great_expectations:
+    suites:
+      - "raw_nibrs"
+      - "stage_cleaned"
+      - "dwh_star_schema"
+
+# ============================================================================
+# ALERTING (optional - future feature)
+# ============================================================================
+alerting:
+  enabled: false
+  email:
+    smtp_server: "smtp.gmail.com"
+    smtp_port: 587
+    sender: "${EMAIL_SENDER}"
+    recipients:
+      - "admin@example.com"
+  
+  thresholds:
+    anomaly_score: 0.8                # Alert if anomaly score > 0.8
+    crime_spike_percent: 50           # Alert if crime increases >50%
+
+# ============================================================================
+# PERFORMANCE TUNING
+# ============================================================================
+performance:
+  chunk_size: 100000                  # Rows per chunk for large files
+  parallel_jobs: 4                    # CPU cores to use
+  memory_limit_mb: 8192               # Max memory per process
+
+
