@@ -19,7 +19,6 @@ from typing import Dict, List, Optional
 import time
 
 import polars as pl
-import pandas as pd
 from tqdm import tqdm
 
 # Add project root to path
@@ -44,8 +43,8 @@ class NIBRSCleaner:
         
         # Cleaning configuration
         self.null_threshold = self.config.get('etl.clean.null_threshold', 0.8)
-        self.duplicate_action = self.config.get('etl.clean.duplicate_action', 'drop')
-        self.outlier_method = self.config.get('etl.clean.outlier_detection', 'iqr')
+        self.duplicate_action = self.config.get('etl.clean.duplicate_handling', 'drop')
+        self.outlier_method = self.config.get('etl.clean.outlier_method', 'iqr')
         
         # Statistics
         self.stats = {
@@ -67,100 +66,71 @@ class NIBRSCleaner:
         return sorted(folders)
     
     def load_csv_polars(self, csv_file: Path) -> Optional[pl.DataFrame]:
-        """
-        Load CSV file using Polars (faster than Pandas)
-        
-        Args:
-            csv_file: Path to CSV file
-            
-        Returns:
-            Polars DataFrame or None on error
-        """
+        """Load CSV file using Polars."""
         try:
             df = pl.read_csv(
                 csv_file,
                 infer_schema_length=10000,
                 ignore_errors=True,
-                truncate_ragged_lines=True
+                truncate_ragged_lines=True,
             )
             return df
         except Exception as e:
             self.log.error(f"Failed to load {csv_file.name}: {e}")
             return None
-    
+
     def clean_dataframe(self, df: pl.DataFrame, table_name: str) -> pl.DataFrame:
-        """
-        Clean Polars DataFrame
-        
-        Args:
-            df: Input DataFrame
-            table_name: Name of the table (for logging)
-            
-        Returns:
-            Cleaned DataFrame
-        """
+        """Clean Polars DataFrame."""
         initial_rows = len(df)
-        
+        if initial_rows == 0:
+            return df
+
         # 1. Remove columns with too many NULLs
-        null_counts = df.null_count()
-        cols_to_drop = []
-        
-        for col in df.columns:
-            null_pct = null_counts[col][0] / initial_rows
-            if null_pct > self.null_threshold:
-                cols_to_drop.append(col)
-        
+        null_counts = df.null_count().to_dicts()[0]
+        cols_to_drop = [
+            col for col, null_count in null_counts.items()
+            if null_count / initial_rows > self.null_threshold
+        ]
         if cols_to_drop:
-            self.log.debug(f"Dropping {len(cols_to_drop)} columns with >{self.null_threshold*100}% nulls: {cols_to_drop[:3]}...")
+            self.log.debug(f"Dropping {len(cols_to_drop)} high-null columns from {table_name}")
             df = df.drop(cols_to_drop)
-        
+
         # 2. Remove duplicate rows
         if self.duplicate_action == 'drop':
-            duplicates = len(df) - len(df.unique())
+            unique_df = df.unique(maintain_order=True)
+            duplicates = len(df) - len(unique_df)
             if duplicates > 0:
-                df = df.unique()
+                df = unique_df
                 self.stats['duplicates_removed'] += duplicates
                 self.log.debug(f"Removed {duplicates} duplicate rows")
-        
-        # 3. Type conversions (attempt to cast to appropriate types)
-        for col in df.columns:
-            # Try to convert date-like columns
-            if any(date_keyword in col.lower() for date_keyword in ['date', 'time', 'year', 'month']):
-                try:
-                    if col.lower().endswith('year') and df[col].dtype == pl.Utf8:
-                        df = df.with_columns(pl.col(col).cast(pl.Int32, strict=False))
-                    elif 'date' in col.lower() and df[col].dtype == pl.Utf8:
-                        df = df.with_columns(pl.col(col).str.to_date(strict=False))
-                except Exception:
-                    pass  # Keep original type if conversion fails
-        
-        # 4. Outlier detection for numeric columns (IQR method)
+
+        # 3. Outlier detection (IQR, log only)
         if self.outlier_method == 'iqr':
-            numeric_cols = [col for col in df.columns if df[col].dtype in [pl.Float64, pl.Float32, pl.Int64, pl.Int32]]
-            
-            for col in numeric_cols[:5]:  # Limit to first 5 numeric columns for performance
+            numeric_types = {
+                pl.Int8, pl.Int16, pl.Int32, pl.Int64,
+                pl.UInt8, pl.UInt16, pl.UInt32, pl.UInt64,
+                pl.Float32, pl.Float64,
+            }
+            numeric_cols = [
+                col for col, dtype in zip(df.columns, df.dtypes)
+                if dtype in numeric_types
+            ][:5]
+            for col in numeric_cols:
                 try:
-                    q1 = df[col].quantile(0.25)
-                    q3 = df[col].quantile(0.75)
+                    q1, q3 = df[col].quantile(0.25), df[col].quantile(0.75)
+                    if q1 is None or q3 is None:
+                        continue
                     iqr = q3 - q1
-                    lower_bound = q1 - 3 * iqr
-                    upper_bound = q3 + 3 * iqr
-                    
-                    # Count outliers (don't remove for now, just log)
-                    outliers = df.filter((pl.col(col) < lower_bound) | (pl.col(col) > upper_bound))
-                    if len(outliers) > 0:
-                        self.log.debug(f"Column '{col}': {len(outliers)} outliers detected (kept)")
+                    outliers = df.filter(
+                        (pl.col(col) < q1 - 3 * iqr)
+                        | (pl.col(col) > q3 + 3 * iqr)
+                    ).height
+                    if outliers > 0:
+                        self.log.debug(f"Column '{col}': {outliers} outliers detected (kept)")
                 except Exception:
                     pass
-        
-        final_rows = len(df)
-        rows_removed = initial_rows - final_rows
-        
-        if rows_removed > 0:
-            self.log.debug(f"{table_name}: {initial_rows:,} → {final_rows:,} rows (-{rows_removed:,})")
-        
-        self.stats['rows_removed'] += rows_removed
-        
+
+        self.stats['rows_removed'] += initial_rows - len(df)
         return df
     
     def clean_folder(self, folder: Path) -> Dict:
@@ -197,17 +167,17 @@ class NIBRSCleaner:
         # Clean each CSV
         for csv_file in csv_files:
             df = self.load_csv_polars(csv_file)
-            
+
             if df is None or len(df) == 0:
                 continue
-            
+
             rows_in = len(df)
-            
+
             # Clean
             df_clean = self.clean_dataframe(df, csv_file.stem)
-            
+
             rows_out = len(df_clean)
-            
+
             # Save to STAGE
             output_file = output_folder / csv_file.name
             df_clean.write_csv(output_file)
@@ -293,7 +263,7 @@ def main():
     print(f"Data quality:           {stats['total_rows_output']/max(stats['total_rows_input'], 1)*100:.1f}%")
     print('=' * 80)
     
-    print(f"\n✅ ETL-2 Clean completed!\n")
+    print(f"\nETL-2 Clean completed!\n")
 
 
 if __name__ == "__main__":

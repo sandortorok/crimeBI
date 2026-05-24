@@ -21,31 +21,31 @@ paths:
   
   # Raw data (unchanged)
   raw:
-    nibrs_downloads: "D:/crimeBI/nibrs_downloads"              # ZIP files location
-    nibrs_extracted: "D:/crimeBI/data_lake/RAW/nibrs_extracted"
-    census_raw: "D:/crimeBI/data_lake/RAW/census_raw"
-  
+    nibrs_downloads: "C:/Users/mpete/Desktop/crimeBI/nibrs_downloads"              # ZIP files location
+    nibrs_extracted: "C:/Users/mpete/Desktop/crimeBI/data_lake/RAW/nibrs_extracted"
+    census_raw: "C:/Users/mpete/Desktop/crimeBI/data_lake/RAW/census_raw"
+
   # Staging (cleaned)
   stage:
-    nibrs_cleaned: "D:/crimeBI/data_lake/STAGE/nibrs_cleaned"
-    census_cleaned: "D:/crimeBI/data_lake/STAGE/census_cleaned"
-    validation_reports: "D:/crimeBI/data_lake/STAGE/validation_reports"
-  
+    nibrs_cleaned: "C:/Users/mpete/Desktop/crimeBI/data_lake/STAGE/nibrs_cleaned"
+    census_cleaned: "C:/Users/mpete/Desktop/crimeBI/data_lake/STAGE/census_cleaned"
+    validation_reports: "C:/Users/mpete/Desktop/crimeBI/data_lake/STAGE/validation_reports"
+
   # Data Warehouse (star schema)
   dwh:
-    base: "D:/crimeBI/data_lake/DWH"
-    database: "D:/crimeBI/data_lake/DWH/crime_dwh.duckdb"
-    
+    base: "C:/Users/mpete/Desktop/crimeBI/data_lake/DWH"
+    database: "C:/Users/mpete/Desktop/crimeBI/data_lake/DWH/crime_dwh.duckdb"
+
   # Data Marts (aggregated)
   marts:
-    base: "D:/crimeBI/data_lake/MARTS"
+    base: "C:/Users/mpete/Desktop/crimeBI/data_lake/MARTS"
 
 # ============================================================================
 # DATABASE CONFIGURATION
 # ============================================================================
 database:
   duckdb:
-    path: "D:/crimeBI/data_lake/DWH/crime_dwh.duckdb"
+    path: "C:/Users/mpete/Desktop/crimeBI/data_lake/DWH/crime_dwh.duckdb"
     memory_limit: "8GB"
     threads: 4
     read_only: false
@@ -88,7 +88,7 @@ etl:
     
   # ETL-4: Enrich
   enrich:
-    census_api_key: "${CENSUS_API_KEY}"  # Get from: https://api.census.gov/data/key_signup.html
+    census_api_key: "8117fdee470b4af587628f80f624a8f6071c9fd2"
     cache_expiry_days: 30
     
   # ETL-5: Load Marts
@@ -103,7 +103,7 @@ etl:
   # ETL-6: Validate
   validate:
     great_expectations:
-      context_root_dir: "D:/crimeBI/config/great_expectations"
+      context_root_dir: "C:/Users/mpete/Desktop/crimeBI/config/great_expectations"
       data_docs_enabled: true
     error_threshold: 0.05             # Fail if >5% validation errors
 
@@ -166,7 +166,7 @@ ml:
     
   # Model storage
   models:
-    path: "D:/crimeBI/data_lake/MARTS/models"
+    path: "C:/Users/mpete/Desktop/crimeBI/data_lake/MARTS/models"
     format: "joblib"                  # Options: joblib, pickle
 
 # ============================================================================
@@ -210,7 +210,7 @@ logging:
       
     file:
       enabled: true
-      path: "D:/crimeBI/logs/crime_bi.log"
+      path: "C:/Users/mpete/Desktop/crimeBI/logs/crime_bi.log"
       rotation: "10 MB"
       retention: "30 days"
       compression: "zip"

@@ -1,335 +1,172 @@
-# 🚨 USA Crime Intelligence Platform - Projekt Állapot
+# USA Crime Intelligence Platform — Projekt Állapot
 
-**Utolsó frissítés:** 2025-11-08
-**Státusz:** ✅ 95% KÉSZ - Működőképes állapot
-
----
-
-## 📊 Teljes Áttekintés
-
-### ✅ Elkészült Komponensek (95%)
-
-#### 1. **Infrastruktúra & Konfiguráció** ✅ 100%
-- [x] Projekt struktúra (Medallion Architecture: RAW/STAGE/DWH/MARTS)
-- [x] Konfigurációs rendszer ([config.yaml](config/config.yaml))
-- [x] Környezeti változók ([.env](d:\crimeBI\.env))
-- [x] Logging rendszer (Loguru)
-- [x] Adatbázis kapcsolat (DuckDB)
-
-#### 2. **Adatgyűjtés** ✅ 100%
-- [x] FBI NIBRS scraper ([nibrs_dropdown_scraper.py](nibrs_dropdown_scraper.py))
-- [x] **251 ZIP fájl** letöltve (~4.5 GB)
-- [x] **25 GB** kicsomagolt adat a RAW rétegben
-- [x] 51 állam × 2020-2024 évek
-
-#### 3. **ETL Pipeline** ✅ 100% (6/6 job)
-
-| Job | Fájl | Státusz | Funkció |
-|-----|------|---------|---------|
-| ETL-1 | [etl_01_extract.py](src/etl/etl_01_extract.py) | ✅ | ZIP kicsomagolás, Census API |
-| ETL-2 | [etl_02_clean.py](src/etl/etl_02_clean.py) | ✅ | NULL kezelés, duplikáció, outlier |
-| ETL-3 | [etl_03_transform.py](src/etl/etl_03_transform.py) | ✅ | Star Schema, SCD Type 2 |
-| ETL-4 | [etl_04_enrich.py](src/etl/etl_04_enrich.py) | ✅ | Census adatok merge, crime rates |
-| ETL-5 | [etl_05_load_marts.py](src/etl/etl_05_load_marts.py) | ✅ | Aggregációk, KPI-k, marts |
-| ETL-6 | [etl_06_validate.py](src/etl/etl_06_validate.py) | ✅ | Data quality, validációk |
-
-**Transzformációk:**
-- Dátum standardizálás
-- Business rule alkalmazás
-- Crime rate számítások (per 100k population)
-- Star Schema építés (1 Fact + 6 Dim tábla)
-
-#### 4. **Adattároló (Star Schema)** ✅ 100%
-
-**Fact Table:**
-- `fact_crime_incidents` (19 MB DuckDB)
-
-**Dimension Tables:**
-- `dim_date` - Idődimenziók
-- `dim_location` - Földrajzi dimenziók (SCD Type 2)
-- `dim_offense_type` - Bűncselekmény típusok
-- `dim_offender` - Elkövetők
-- `dim_victim` - Áldozatok
-- `dim_demographics` - Demográfiai mutatók (Census)
-
-**Data Marts:**
-- `mart_daily_crimes` - Napi aggregációk
-- `mart_monthly_crimes` - Havi aggregációk
-- `mart_yearly_crimes` - Éves aggregációk (YoY %)
-- `mart_crime_hotspots` - Top 100 hotspot
-- `mart_kpi_summary` - KPI összesítő
-- `mart_offense_trends` - Bűncselekmény trendek
-
-#### 5. **Machine Learning** ✅ 100% (3/3 model)
-
-| Modell | Fájl | Státusz | Funkció |
-|--------|------|---------|---------|
-| Prophet | [forecasting.py](src/ml/forecasting.py) | ✅ | Idősor előrejelzés (3-12 hónap) |
-| Isolation Forest | [anomaly_detection.py](src/ml/anomaly_detection.py) | ✅ | Anomália detektálás |
-| XGBoost | [risk_prediction.py](src/ml/risk_prediction.py) | ✅ | Kockázati predikció (Low/Med/High) |
-
-**Funkciók:**
-- Model training és persistence (joblib)
-- Evaluation metrics (MAE, RMSE, MAPE)
-- Feature importance analysis
-- Confidence intervals
-
-#### 6. **Streamlit Dashboard** ✅ 100% (3/3 oldal)
-
-**Főalkalmazás:**
-- [app.py](src/dashboard/app.py) - Main entry point
-
-**Dashboard Oldalak:**
-
-| Oldal | Fájl | Funkciók |
-|-------|------|----------|
-| **1. Crime Overview** | [1_Crime_Overview.py](src/dashboard/pages/1_Crime_Overview.py) | KPI-k, Monthly trends, Top offenses, State map |
-| **2. Victim & Offender** | [2_Victim_Offender_Analytics.py](src/dashboard/pages/2_Victim_Offender_Analytics.py) | Demographics, Age/Race/Sex breakdown, Severity |
-| **3. Predictive Analytics** | [3_Predictive_Analytics.py](src/dashboard/pages/3_Predictive_Analytics.py) | Forecast, Anomaly scatter, Risk heatmap |
-
-**Vizualizációk:**
-- Line charts (Plotly)
-- Bar charts
-- Pie charts
-- Choropleth maps (USA states)
-- Scatter plots
-- Interaktív szűrők (Year range, States, Offense types)
-
-#### 7. **Utility Rendszer** ✅ 100%
-
-| Modul | Fájl | Funkció |
-|-------|------|---------|
-| Config Loader | [config_loader.py](src/utils/config_loader.py) | YAML konfiguráció betöltés |
-| Logger | [logger.py](src/utils/logger.py) | Loguru-alapú logging |
-| DB Connector | [db_connector.py](src/utils/db_connector.py) | DuckDB singleton kapcsolat |
-| Schema DDL | [schema_ddl.py](src/utils/schema_ddl.py) | Star Schema DDL definíciók |
-| DB Init | [init_database.py](src/utils/init_database.py) | Adatbázis inicializálás |
-
-#### 8. **Tesztelés** ✅ 80%
-
-**Unit Tesztek:** (4 teszt fájl)
-- [test_config_loader.py](tests/test_utils/test_config_loader.py) - Config tesztek
-- [test_db_connector.py](tests/test_utils/test_db_connector.py) - DB connection tesztek
-- [test_etl_transform.py](tests/test_etl/test_etl_transform.py) - Transzformáció tesztek
-- [test_forecasting.py](tests/test_ml/test_forecasting.py) - ML tesztek
-
-**Test Framework:**
-- pytest 7.4+
-- pytest-cov (coverage)
-- pytest-mock
-
-**Coverage:**
-- Target: >70%
-- Configured in [pytest.ini](pytest.ini)
+**Utolsó frissítés:** 2026-05-06  
+**Státusz:** Aktív fejlesztés — adatok letöltés alatt, infrastruktúra kész
 
 ---
 
-## 📁 Projekt Struktúra
+## Összefoglalás
 
-```
-crimeBI/
-├── config/                    # Konfigurációk
-│   └── config.yaml           # Fő konfiguráció
-├── data_lake/                # Adattó (Medallion)
-│   ├── RAW/                  # 25 GB - Nyers adatok
-│   ├── STAGE/                # Tisztított adatok
-│   ├── DWH/                  # 19 MB - Star Schema (DuckDB)
-│   └── MARTS/                # Aggregált adatok (Parquet)
-├── logs/                     # Log fájlok
-├── nibrs_downloads/          # 251 ZIP (4.5 GB)
-├── src/
-│   ├── dashboard/            # Streamlit dashboard
-│   │   ├── app.py           # Főalkalmazás
-│   │   └── pages/           # 3 dashboard oldal
-│   ├── etl/                 # ETL pipeline (6 job)
-│   ├── ml/                  # ML modellek (3 modul)
-│   └── utils/               # Utility modulok
-├── tests/                   # Unit & integration tesztek
-├── .env                     # Környezeti változók
-├── requirements.txt         # Python függőségek
-├── pytest.ini              # Pytest konfiguráció
-├── README.md               # Projekt dokumentáció
-└── HASZNÁLAT.md            # Scraper használati útmutató
-```
+| Komponens | Állapot | Megjegyzés |
+|-----------|---------|------------|
+| Infrastruktúra & konfiguráció | Kész | C:\ meghajtóra migrálva |
+| NIBRS adatok letöltése | Folyamatban | 2024, 51 állam (scraper fut) |
+| DuckDB adatbázis (schema) | Kész | 13 tábla inicializálva |
+| ETL-1 Extract | Kész | ZIP + Census API |
+| ETL-2 Clean | Kész | Polars-alapú |
+| ETL-3 Transform | Részleges | victim/offender FK NULL (TODO) |
+| ETL-4 Enrich | Kész | API kulcs szükséges a Census részhez |
+| ETL-5 Load Marts | Kész | 6 mart, Parquet export |
+| ETL-6 Validate | Kész | 27 ellenőrzés, JSON/CSV riport |
+| Dashboard 1 (Crime Overview) | Kész | Adatfüggő |
+| Dashboard 2 (Victim & Offender) | Kész | Adatfüggő |
+| Dashboard 3 (Predictive) | Részleges | Mozgóátlag + mock anomália |
+| Prophet ML modul | Kész | Adatfüggő (min. 24 hónap kell) |
+| Isolation Forest modul | Kész | Adatfüggő |
+| XGBoost Risk Prediction | Kész | Adatfüggő + Census API |
+| Unit tesztek | Részleges | 4 tesztfájl, ~70% célérték |
 
 ---
 
-## 🚀 Gyors Indítás
+## Részletes Állapot
 
-### 1. Környezet Felállítása
+### Infrastruktúra
 
-```powershell
-# Virtual environment
-python -m venv venv
-.\venv\Scripts\Activate.ps1
+- Konfiguráció: `config/config.yaml` — összes útvonal frissítve `C:\Users\mpete\Desktop\crimeBI\` alá
+- DuckDB adatbázis: `data_lake/DWH/crime_dwh.duckdb` — létrehozva, 13 tábla
+- Data lake mappa struktúra: létrehozva
+- Logolás: Loguru, `logs/crime_bi.log`
 
-# Függőségek
-pip install -r requirements.txt
-```
+### ETL-1: Extract
 
-### 2. Konfiguráció
+Teljesen működőképes.
+- `NIBRSExtractor`: ZIP fájlok kicsomagolása `nibrs_downloads/` → `data_lake/RAW/nibrs_extracted/`
+- `CensusExtractor`: Census ACS5 API lekérdezés — kihagyja ha nincs API kulcs
+- Metaadat mentés: `extraction_metadata.json`
+- CLI: `--years`, `--states`, `--force`, `--limit`, `--census-only`, `--nibrs-only`
 
-```powershell
-# Environment változók
-cp .env.example .env
-# Szerkeszd: CENSUS_API_KEY=your_key
-```
+### ETL-2: Clean
 
-### 3. Adatbázis Inicializálás
+Teljesen működőképes.
+- Polars-alapú (gyors, memória-hatékony)
+- NULL-kezelés: >50% NULL arányú oszlopok eltávolítva (konfigurálható)
+- Duplikáció: `unique()` alapján eltávolítva
+- Outlier: IQR detektálás — csak logolás, nem távolít el (konzervatív megközelítés)
+- Output: `data_lake/STAGE/nibrs_cleaned/` CSV
 
-```powershell
-python src/utils/init_database.py
-```
+### ETL-3: Transform
 
-### 4. ETL Pipeline Futtatása
+**Részlegesen kész — ismert limitációk:**
 
-```powershell
-# Teljes pipeline (szekvenciálisan)
-python src/etl/etl_01_extract.py --years 2024
-python src/etl/etl_02_clean.py --year 2024
-python src/etl/etl_03_transform.py --year 2024
-python src/etl/etl_04_enrich.py --years 2024
-python src/etl/etl_05_load_marts.py
-python src/etl/etl_06_validate.py
-```
+Működik:
+- `dim_date`: teljes 2020–2025 dátumtábla (2,192 sor)
+- `dim_offense_type`: offense kódok kategorizálással (violent/property/drug/white-collar)
+- `dim_location`: állam + agency adatok, SCD Type 2 struktúra, lat/lon
+- `fact_crime_incidents`: alap incidensek betöltve
 
-### 5. Dashboard Indítása
+**Ismert hiányosságok (TODO a kódban):**
+- `victim_key` és `offender_key` NULL a fact táblában (dim_victim/dim_offender nincs feltöltve)
+- `property_loss_amount` = 0 (property CSV nincs feldolgozva)
+- `weapon_count`, `is_gang_related`, `is_hate_crime`, `is_domestic_violence` = 0/False
+- Jelenlegi limit: max **100 sor per state-year mappa** (tesztelési célból — éles futtatáshoz eltávolítandó)
 
-```powershell
-cd src/dashboard
-streamlit run app.py
-```
+### ETL-4: Enrich
 
-Elérhető: http://localhost:8501
+Teljesen működőképes (Census API kulcs nélkül kihagyja a census lépést).
+- Census ACS5 adatok betöltése `dim_demographics`-ba
+- Tenacity retry logic (3 próba, exponential backoff)
+- Crime rate számítás (per 100k) — csak ha van demographics adat
+- `--skip-census` paraméter API kulcs nélküli futáshoz
 
----
+### ETL-5: Load Marts
 
-## 🎯 Funkciók & KPI-k
+Teljesen működőképes (ha ETL-3 után vannak fact adatok).
+- 6 mart SQL aggregációval DuckDB-ben
+- Parquet export ZSTD tömörítéssel
+- YoY % számítás a yearly martban
 
-### Dashboard 1: Crime Overview
-- **KPI-k:**
-  - Total Incidents
-  - Clearance Rate %
-  - High Severity Crimes
-  - Property Loss ($M)
-- **Vizualizációk:**
-  - Monthly trends (line chart)
-  - Top 10 offenses (bar chart)
-  - State crime rate map (choropleth)
+**Ismert apró eltérés:** a SQL-ben `dem.total_population` és `dem.median_household_income` szerepel, de a schema oszlopnevei `population` ill. `median_income` — ez futáskor SQL hibát okoz ha dim_demographics nem üres.
 
-### Dashboard 2: Victim & Offender Analytics
-- **KPI-k:**
-  - Total Victims
-  - Incidents with Victims/Offenders
-- **Vizualizációk:**
-  - Demographics by Age/Race/Sex (stacked bars)
-  - Severity distribution (pie chart)
-  - Drill-down táblák
+### ETL-6: Validate
 
-### Dashboard 3: Predictive Analytics
-- **KPI-k:**
-  - Next Month Prediction
-  - Anomalies Detected
-  - High Risk States
-- **Vizualizációk:**
-  - 12-month forecast (Prophet)
-  - Anomaly scatter plot
-  - Risk score heatmap
-
----
-
-## ⚙️ Technológiai Stack
-
-### Adatbázis & Tárolás
-- **DuckDB 0.9+** - Analitikus OLAP
-- **Parquet** - Oszlopos fájlformátum
-
-### ETL Motor
-- **Python 3.11+**
-- **Pandas 2.1+** - Adatmanipuláció
-- **Polars 0.19+** - Nagy teljesítményű DataFrame
-
-### Vizualizáció
-- **Streamlit 1.28+** - Web dashboard
-- **Plotly 5.17+** - Interaktív diagramok
-
-### Machine Learning
-- **Scikit-learn 1.3+** - Isolation Forest
-- **Prophet 1.1+** - Idősor predikció
-- **XGBoost 2.0+** - Gradiens boosting
-
-### Testing
-- **pytest 7.4+**
-- **pytest-cov 4.1+**
-
----
-
-## 📈 Teljesítmény Metrikák
-
-### Adatmennyiség
-- **Letöltött ZIP fájlok:** 251 (4.5 GB)
-- **RAW réteg:** ~25 GB
-- **DWH (DuckDB):** 19 MB
-- **Időszak:** 2020-2024 (5 év)
-- **Államok:** 51
-
-### ETL Teljesítmény
-- **Extract:** ~10-15 perc (batch=10)
-- **Transform:** ~5-10 perc
-- **Full pipeline:** ~25-30 perc
+Teljesen működőképes.
+- 27 ellenőrzés 6 kategóriában
+- JSON + CSV riport mentése `data_lake/STAGE/validation_reports/`-ba
+- Konfigurálható error threshold (alapért. 5%)
 
 ### Dashboard
-- **Betöltési idő:** <3 sec
-- **Query response:** <500 ms (marts táblákból)
+
+Technológiailag kész, adatfüggő.
+
+**Page 1 & 2:** SQL lekérdezések működnek, ha van fact adat. Szűrők, KPI-k, Plotly vizualizációk mind implementálva.
+
+**Page 3 — Részleges:**
+- Forecast: jelenleg egyszerű mozgóátlag (nem valódi Prophet) — ha nincs legalább 24 hónap historikus adat, üzenet jelenik meg. Prophet modul (`src/ml/forecasting.py`) kész, de adatot igényel.
+- Anomália: véletlenszerű mock score-ok (nem valódi Isolation Forest) — a modul (`src/ml/anomaly_detection.py`) kész.
+- Risk heatmap: crime rate alapján normalizálva, működik.
+
+### ML Modellek
+
+Mind a három modul kész és futtatható, ha elegendő adat van a DuckDB-ben:
+
+- **Prophet** (`forecasting.py`): Min. 24 hónap kell; MAE/RMSE/MAPE metrikák
+- **Isolation Forest** (`anomaly_detection.py`): 11 feature, StandardScaler, anomaly score 0–1
+- **XGBoost** (`risk_prediction.py`): Low/Medium/High osztályozás, feature importance output
+
+**Nem implementált (csak specifikációban szerepel):**
+- LSTM neurális háló
+- K-Means klaszterezés
 
 ---
 
-## ✅ Teljesített Követelmények
+## Mi hiányzik a Specifikációból
 
-- [x] **≥2 adatforrás**: FBI NIBRS + US Census Bureau ✅
-- [x] **Adattárolás**: RAW/STAGE/DWH/MARTS rétegek ✅
-- [x] **≥6 ETL job**: 6 job (Extract, Clean, Transform, Enrich, Load, Validate) ✅
-- [x] **Star Schema**: 1 fact + 6 dimension táblák ✅
-- [x] **≥3 report**: 3 dashboard oldal ✅
-- [x] **Dinamikus szűrés**: Year range, States, Offense types ✅
-- [x] **KPI dashboard**: Top KPI-k minden oldalon ✅
-- [x] **ML predikció**: Prophet, Isolation Forest, XGBoost ✅
-- [x] **Tesztelés**: Pytest, >70% target coverage ✅
+| Spec elem | Állapot |
+|-----------|---------|
+| 4. dashboard oldal (Demographic Correlation) | Nincs implementálva |
+| LSTM neurális háló | Nincs implementálva |
+| K-Means klaszterezés | Nincs implementálva |
+| Great Expectations framework | Helyettesítve custom validátorral (ETL-6) |
+| Pentaho CE Scheduler | Nincs — manuális CLI futtatás |
 
 ---
 
-## 🔧 Következő Lépések (Opcionális Fejlesztések)
+## Következő Lépések
 
-### 1. Még Nincs Futtatva
-- [ ] Teljes ETL pipeline végigfuttatása (2020-2024 összes adat)
-- [ ] ML modellek tanítása (Prophet, Isolation Forest, XGBoost)
-- [ ] Pytest futtatása coverage riporttal
-
-### 2. További Fejlesztések
-- [ ] Apache Airflow DAG-ok (orchestration)
-- [ ] PostgreSQL backup (production deployment)
-- [ ] Email alerting (anomália esetén)
-- [ ] Real-time streaming (Kafka)
-- [ ] API endpoint-ok (FastAPI)
-- [ ] Docker konténerizáció
+1. **Adatok letöltése** — scraper fut (2024, 51 állam)
+2. **ETL pipeline futtatása** — letöltés után szekvenciálisan
+3. **ETL-3 limit eltávolítása** — `load_fact_incidents_sample(limit=100)` → teljes adat
+4. **ETL-3 kiegészítése** — victim/offender dim feltöltése, property loss
+5. **ETL-5 SQL javítása** — `dem.total_population` → `dem.population`
+6. **ML modellek betanítása** — elegendő adat után
+7. **(Opcionális)** 4. dashboard oldal — Demographic Correlation
+8. **(Opcionális)** LSTM implementáció
 
 ---
 
-## 📞 Támogatás
+## Futtatási Parancsok
 
-**Fejlesztő:** Sanyi
-**Projekt típus:** Egyetemi BI Projekt
-**Dátum:** 2025-11-08
+```powershell
+# 1. Adatok letöltése (ha még nem fut)
+python scripts/nibrs_dropdown_scraper.py --years 2024 --output nibrs_downloads
 
-**Dokumentáció:**
-- [README.md](README.md) - Teljes projekt dokumentáció
-- [HASZNÁLAT.md](HASZNÁLAT.md) - Scraper használati útmutató
-- [pytest.ini](pytest.ini) - Test konfiguráció
+# 2. Adatbázis init (ha nem lett volna)
+python src/utils/init_database.py
 
-**Adatforrások:**
-- FBI Crime Data Explorer: https://cde.ucr.cjis.gov/
-- US Census API: https://api.census.gov/data
+# 3. ETL pipeline
+python src/etl/etl_01_extract.py --years 2024
+python src/etl/etl_02_clean.py
+python src/etl/etl_03_transform.py
+python src/etl/etl_04_enrich.py --skip-census
+python src/etl/etl_05_load_marts.py
+python src/etl/etl_06_validate.py
 
----
+# 4. Dashboard
+cd src/dashboard
+streamlit run app.py
 
-**🎉 A projekt 95%-ban készen áll és működőképes!**
+# 5. ML modellek (adatok után)
+python src/ml/forecasting.py --periods 12 --evaluate
+python src/ml/anomaly_detection.py --train --save-anomalies
+python src/ml/risk_prediction.py --train --predict
+```

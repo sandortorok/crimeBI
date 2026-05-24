@@ -2,13 +2,11 @@
 Unit tests for db_connector module
 """
 
-import pytest
-from pathlib import Path
-from src.utils.db_connector import get_db, DatabaseConnector
+from src.utils.db_connector import DuckDBConnector, get_db
 
 
-class TestDatabaseConnector:
-    """Test DatabaseConnector class"""
+class TestDuckDBConnector:
+    """Test DuckDBConnector class"""
 
     def test_get_db_singleton(self):
         """Test that get_db returns singleton instance"""
@@ -19,7 +17,9 @@ class TestDatabaseConnector:
     def test_db_connection_exists(self):
         """Test that database connection is established"""
         db = get_db()
-        assert db.conn is not None
+        assert isinstance(db, DuckDBConnector)
+        assert db.connect() is not None
+        assert db.connection is not None
 
     def test_simple_query(self):
         """Test executing a simple query"""
@@ -36,7 +36,7 @@ class TestDatabaseConnector:
 
         # Create temp table
         db.execute("""
-            CREATE TEMP TABLE test_table AS
+            CREATE OR REPLACE TEMP TABLE test_table AS
             SELECT 1 AS id, 'test' AS name
         """)
 

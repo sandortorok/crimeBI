@@ -79,8 +79,8 @@ class AnomalyDetector:
                 f.is_cleared::INT AS cleared,
 
                 -- Demographics
-                dem.population,
-                dem.median_income,
+                dem.total_population AS population,
+                dem.median_household_income AS median_income,
                 dem.unemployment_rate
 
             FROM fact_crime_incidents f

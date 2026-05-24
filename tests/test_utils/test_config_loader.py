@@ -55,5 +55,5 @@ class TestConfigLoader:
 
         # Get a path
         dwh_path = config.get_path('paths.dwh.base')
-        assert isinstance(dwh_path, str)
-        assert len(dwh_path) > 0
+        assert isinstance(dwh_path, Path)
+        assert str(dwh_path)

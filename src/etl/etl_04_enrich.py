@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils.config_loader import get_config
 from utils.logger import get_logger, log_etl_start, log_etl_end
 from utils.db_connector import get_db
+from utils.schema_ddl import CREATE_DIM_DEMOGRAPHICS
 
 
 class CensusAPIClient:
@@ -111,18 +112,18 @@ class CensusAPIClient:
             'B03002_012E': 'hispanic_latino',
         })
 
-        # Calculate derived metrics
-        df['unemployment_rate'] = (pd.to_numeric(df['unemployed']) /
-                                   pd.to_numeric(df['labor_force']) * 100)
-        df['education_rate'] = (pd.to_numeric(df['bachelor_degree']) /
-                                pd.to_numeric(df['pop_25_plus']) * 100)
-
-        # Convert numeric columns
+        # Convert numeric columns first so derived metrics use coerced values.
         numeric_cols = ['population', 'median_income', 'unemployed', 'labor_force',
                         'bachelor_degree', 'pop_25_plus', 'white_alone', 'black_alone',
                         'hispanic_latino']
         for col in numeric_cols:
             df[col] = pd.to_numeric(df[col], errors='coerce')
+
+        # Derived metrics with explicit divide-by-zero / NaN guards.
+        labor_force = df['labor_force'].where(df['labor_force'] > 0)
+        pop_25_plus = df['pop_25_plus'].where(df['pop_25_plus'] > 0)
+        df['unemployment_rate'] = (df['unemployed'] / labor_force * 100)
+        df['education_rate'] = (df['bachelor_degree'] / pop_25_plus * 100)
 
         df['year'] = year
 
@@ -183,46 +184,76 @@ class DataEnricher:
 
         self.log.info("Creating dim_demographics table")
 
-        ddl = """
-        CREATE TABLE IF NOT EXISTS dim_demographics (
-            demographics_key INTEGER PRIMARY KEY,
-            state_code VARCHAR(2),
-            county_code VARCHAR(3),
-            state_name VARCHAR(100),
-            county_name VARCHAR(100),
-            year INTEGER,
+        self.db.execute(CREATE_DIM_DEMOGRAPHICS)
 
-            -- Population
-            population INTEGER,
-            population_density FLOAT,
+        schema = self.db.get_schema('dim_demographics')
+        required_columns = [
+            'demographics_key',
+            'state_code',
+            'county_code',
+            'year',
+            'total_population',
+            'median_household_income',
+            'unemployment_rate',
+            'bachelors_degree_rate',
+            'percent_white',
+            'percent_black',
+            'percent_hispanic',
+            'data_source',
+            'last_updated_date',
+        ]
+        missing_columns = [col for col in required_columns if col not in schema]
+        if missing_columns:
+            raise RuntimeError(
+                "dim_demographics schema is incompatible. "
+                f"Missing columns: {', '.join(missing_columns)}"
+            )
 
-            -- Economic
-            median_income INTEGER,
-            poverty_rate FLOAT,
-            unemployment_rate FLOAT,
-
-            -- Education
-            education_rate FLOAT,
-
-            -- Demographics
-            white_pct FLOAT,
-            black_pct FLOAT,
-            hispanic_pct FLOAT,
-
-            -- Metadata
-            valid_from DATE,
-            valid_to DATE,
-            is_current BOOLEAN,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-        """
-
-        self.db.execute(ddl)
         self.log.info("dim_demographics table created")
 
+    def _next_demographics_key(self) -> int:
+        """Get the next demographics surrogate key from the existing table."""
+        try:
+            result = self.db.execute(
+                "SELECT COALESCE(MAX(demographics_key), 999999) + 1 FROM dim_demographics"
+            ).fetchone()
+            return int(result[0])
+        except Exception:
+            return 1000000
+
+    def _state_name_to_code(self) -> Dict[str, str]:
+        """Build state name -> USPS code lookup from loaded locations or NIBRS refs."""
+        lookup: Dict[str, str] = {}
+
+        try:
+            locations = self.db.query_df("""
+                SELECT DISTINCT state_name, state_code
+                FROM dim_location
+                WHERE state_name IS NOT NULL
+                  AND state_code IS NOT NULL
+            """)
+            lookup.update(dict(zip(locations['state_name'], locations['state_code'])))
+        except Exception as e:
+            self.log.debug(f"Could not read state lookup from dim_location: {e}")
+
+        if lookup:
+            return lookup
+
+        try:
+            raw_dir = Path(self.config.get_path('paths.raw.nibrs_extracted'))
+            ref_files = list(raw_dir.rglob("REF_STATE.csv"))
+            if ref_files:
+                ref_states = pd.read_csv(ref_files[0], dtype=str)
+                lookup.update(
+                    dict(zip(ref_states['state_name'], ref_states['state_postal_abbr']))
+                )
+        except Exception as e:
+            self.log.debug(f"Could not read REF_STATE lookup: {e}")
+
+        return lookup
+
     def load_state_demographics(self, year: int):
-        """Load state-level demographics into DWH"""
+        """Load state-level demographics into DWH (idempotent)."""
 
         self.log.info(f"Loading state demographics for year {year}")
 
@@ -234,37 +265,96 @@ class DataEnricher:
         df = self.census_client.get_state_demographics(year)
 
         # Prepare for loading
-        df['demographics_key'] = range(1000000, 1000000 + len(df))
-        df['valid_from'] = f'{year}-01-01'
-        df['valid_to'] = '9999-12-31'
-        df['is_current'] = True
+        state_lookup = self._state_name_to_code()
+        if state_lookup:
+            df['state_code'] = df['state_name'].map(state_lookup).fillna(df['state_code'])
 
-        # Calculate percentages
-        total_pop = df['population']
+        # Calculate percentages with safe denominator handling.
+        total_pop = pd.to_numeric(df['population'], errors='coerce').where(
+            pd.to_numeric(df['population'], errors='coerce') > 0
+        )
         df['white_pct'] = (df['white_alone'] / total_pop * 100).round(2)
         df['black_pct'] = (df['black_alone'] / total_pop * 100).round(2)
         df['hispanic_pct'] = (df['hispanic_latino'] / total_pop * 100).round(2)
 
-        # Select columns for insert
-        insert_cols = [
-            'demographics_key', 'state_code', 'state_name', 'year',
-            'population', 'median_income', 'unemployment_rate', 'education_rate',
-            'white_pct', 'black_pct', 'hispanic_pct', 'valid_from', 'valid_to', 'is_current'
-        ]
+        # Look up existing keys for (state, year) at state level so we can update in
+        # place instead of DELETE-then-INSERT (which would orphan fact_crime_incidents
+        # demographics_key FKs that already point at these rows).
+        try:
+            existing = self.db.query_df(
+                """
+                SELECT state_code, demographics_key
+                FROM dim_demographics
+                WHERE year = ? AND county_code IS NULL
+                """,
+                (year,),
+            )
+            existing_keys = dict(zip(existing['state_code'], existing['demographics_key'])) \
+                if not existing.empty else {}
+        except Exception as e:
+            self.log.debug(f"Could not read existing demographics: {e}")
+            existing_keys = {}
 
-        df_insert = df[insert_cols].copy()
+        # Assign keys: reuse existing where present, allocate new otherwise.
+        next_key = self._next_demographics_key()
+        keys: List[int] = []
+        new_state_codes: List[str] = []
+        for state_code in df['state_code']:
+            if state_code in existing_keys:
+                keys.append(int(existing_keys[state_code]))
+            else:
+                keys.append(next_key)
+                new_state_codes.append(state_code)
+                next_key += 1
+        df['demographics_key'] = keys
 
-        # Insert into DuckDB
-        self.db.execute("DELETE FROM dim_demographics WHERE year = ? AND county_code IS NULL",
-                       [year])
-        self.db.register('temp_demographics', df_insert)
-        self.db.execute("""
-            INSERT INTO dim_demographics
-            SELECT * FROM temp_demographics
-        """)
+        df_full = pd.DataFrame({
+            'demographics_key': df['demographics_key'],
+            'state_code': df['state_code'],
+            'county_code': None,
+            'year': df['year'],
+            'total_population': df['population'],
+            'median_household_income': df['median_income'],
+            'unemployment_rate': df['unemployment_rate'].round(2),
+            'poverty_rate': None,
+            'bachelors_degree_rate': df['education_rate'].round(2),
+            'population_density': None,
+            'percent_white': df['white_pct'],
+            'percent_black': df['black_pct'],
+            'percent_hispanic': df['hispanic_pct'],
+            'percent_asian': None,
+            'percent_other': None,
+            'median_age': None,
+            'urban_rural_code': None,
+            'data_source': f'Census ACS 5-year {year}',
+            'last_updated_date': pd.Timestamp.now('UTC').date(),
+        })
 
-        self.stats['states_enriched'] = len(df)
-        self.log.info(f"Loaded {len(df)} state demographics records")
+        # UPDATE existing rows in place (preserves demographics_key references).
+        existing_mask = df_full['state_code'].isin(existing_keys.keys())
+        update_rows = df_full[existing_mask]
+        if not update_rows.empty:
+            update_cols = [
+                'total_population', 'median_household_income', 'unemployment_rate',
+                'bachelors_degree_rate', 'percent_white', 'percent_black',
+                'percent_hispanic', 'data_source', 'last_updated_date',
+            ]
+            set_clause = ", ".join(f"{c} = ?" for c in update_cols)
+            sql = f"UPDATE dim_demographics SET {set_clause} WHERE demographics_key = ?"
+            for _, row in update_rows.iterrows():
+                params = tuple(row[c] for c in update_cols) + (int(row['demographics_key']),)
+                self.db.execute(sql, params)
+
+        # INSERT only the genuinely new (state, year) rows.
+        insert_rows = df_full[~existing_mask]
+        if not insert_rows.empty:
+            self.db.insert_dataframe('dim_demographics', insert_rows)
+
+        self.stats['states_enriched'] = len(df_full)
+        self.log.info(
+            f"Loaded {len(df_full)} state demographics records "
+            f"({len(insert_rows)} inserted, {len(update_rows)} updated)"
+        )
 
     def calculate_crime_rates(self):
         """Calculate crime rates per 100k population"""
@@ -325,17 +415,21 @@ class DataEnricher:
             ADD COLUMN IF NOT EXISTS demographics_key INTEGER
         """)
 
-        # Update with demographics key
-        # Note: Since demographics table is empty (no Census API key), this won't update anything yet
         self.db.execute("""
-            UPDATE fact_crime_incidents f
-            SET demographics_key = d.demographics_key
-            FROM dim_location l
-            LEFT JOIN dim_demographics d
-                ON l.state_code = d.state_code
-            WHERE f.location_key = l.location_key
-              AND f.demographics_key IS NULL
-              AND d.demographics_key IS NOT NULL
+            UPDATE fact_crime_incidents
+            SET demographics_key = sub.demographics_key
+            FROM (
+                SELECT f.incident_key, d.demographics_key
+                FROM fact_crime_incidents f
+                JOIN dim_location l ON f.location_key = l.location_key
+                JOIN dim_demographics d
+                    ON l.state_code = d.state_code
+                   AND d.county_code IS NULL
+                   AND YEAR(f.incident_date) = d.year
+                WHERE d.demographics_key IS NOT NULL
+            ) sub
+            WHERE fact_crime_incidents.incident_key = sub.incident_key
+              AND fact_crime_incidents.demographics_key IS NULL
         """)
 
         self.log.info("Fact table enriched with demographics")

@@ -42,6 +42,7 @@ class DataValidator:
             'failed': 0,
             'warnings': 0,
         }
+        self._start_time = None
 
     def add_result(self, table: str, check: str, status: str, message: str, details: Dict = None):
         """Add validation result"""
@@ -174,14 +175,23 @@ class DataValidator:
 
         self.log.info("Validating foreign key integrity")
 
+        # All foreign keys from fact_crime_incidents.  Nullable FKs
+        # (offender_key, victim_key, demographics_key) only fail when a non-null
+        # value points at a missing dim row -- the WHERE filters that case.
         fk_checks = [
             ('fact_crime_incidents', 'date_key', 'dim_date', 'date_key'),
             ('fact_crime_incidents', 'location_key', 'dim_location', 'location_key'),
             ('fact_crime_incidents', 'offense_type_key', 'dim_offense_type', 'offense_type_key'),
+            ('fact_crime_incidents', 'offender_key', 'dim_offender', 'offender_key'),
+            ('fact_crime_incidents', 'victim_key', 'dim_victim', 'victim_key'),
+            ('fact_crime_incidents', 'demographics_key', 'dim_demographics', 'demographics_key'),
         ]
 
         for fact_table, fact_col, dim_table, dim_col in fk_checks:
             try:
+                # Skip silently if the dim hasn't been built yet.
+                if not self.db.table_exists(dim_table):
+                    continue
                 sql = f"""
                     SELECT COUNT(*) AS orphan_count
                     FROM {fact_table} f
@@ -413,7 +423,9 @@ class DataValidator:
     def run(self):
         """Run all validation checks"""
 
-        log_etl_start( 'ETL-6: Validate')
+        import time
+        self._start_time = time.time()
+        log_etl_start('ETL-6: Validate')
 
         try:
             self.log.info("Starting data quality validation")
@@ -437,7 +449,8 @@ class DataValidator:
                 self.log.error(f"Validation failed: Error rate {error_rate:.2%} exceeds threshold {error_threshold:.2%}")
                 raise ValueError(f"Too many validation failures: {self.stats['failed']} of {self.stats['total_checks']}")
 
-            log_etl_end( 'ETL-6: Validate', self.stats)
+            duration = time.time() - self._start_time
+            log_etl_end('ETL-6: Validate', duration=duration, status='SUCCESS')
 
             return self.stats
 

@@ -255,8 +255,8 @@ class MartsLoader:
             END AS crime_rate_per_100k,
 
             -- Demographics
-            dem.total_population,
-            dem.median_household_income,
+            dem.total_population AS population,
+            dem.median_household_income AS median_income,
             dem.unemployment_rate,
 
             -- Severity distribution

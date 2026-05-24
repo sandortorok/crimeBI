@@ -76,14 +76,14 @@ class CrimeRiskPredictor:
                 AVG(CASE WHEN f.is_cleared THEN 1.0 ELSE 0.0 END) AS clearance_rate,
 
                 -- Demographics (features)
-                AVG(dem.population) AS population,
-                AVG(dem.median_income) AS median_income,
+                AVG(dem.total_population) AS population,
+                AVG(dem.median_household_income) AS median_income,
                 AVG(dem.unemployment_rate) AS unemployment_rate,
-                AVG(dem.education_rate) AS education_rate,
+                AVG(dem.bachelors_degree_rate) AS education_rate,
 
                 -- Crime rate (will be used to create target)
-                CASE WHEN AVG(dem.population) > 0
-                    THEN SUM(f.offense_count)::FLOAT / AVG(dem.population) * 100000
+                CASE WHEN AVG(dem.total_population) > 0
+                    THEN SUM(f.offense_count)::FLOAT / AVG(dem.total_population) * 100000
                     ELSE 0
                 END AS crime_rate_per_100k
 
@@ -93,8 +93,8 @@ class CrimeRiskPredictor:
             INNER JOIN dim_offense_type ot ON f.offense_type_key = ot.offense_type_key
             LEFT JOIN dim_demographics dem ON f.demographics_key = dem.demographics_key
 
-            WHERE dem.population IS NOT NULL
-              AND dem.population > 10000  -- Filter small counties
+            WHERE dem.total_population IS NOT NULL
+              AND dem.total_population > 10000  -- Filter small counties
 
             GROUP BY l.state_name, l.county_name, d.year
 

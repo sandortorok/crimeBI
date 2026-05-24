@@ -153,3 +153,16 @@ docs/.doctrees/
 # ============================================================================
 AZ-2024/
 data/
+
+# ============================================================================
+# PROJECT SPECIFIC
+# ============================================================================
+.claude/
+demo_output/
+docs/_*.txt
+docs/~$*
+docs/*_javitott.docx
+docs/USA_Crime_Intelligence_Dokumentacio.docx
+scripts/build_docx.py
+scripts/build_spec.py
+scripts/rewrite_docx.py
